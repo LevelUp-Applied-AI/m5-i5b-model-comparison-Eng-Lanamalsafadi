@@ -58,7 +58,10 @@ def load_and_preprocess(filepath="data/telecom_churn.csv", random_state=42):
     """
     # TODO: Load the CSV, select NUMERIC_FEATURES into X, use `churned` as y,
     #       split 80/20 with stratify=y.
-    pass
+    df = pd.read_csv(filepath)
+    X = df[NUMERIC_FEATURES]
+    y = df['churned']
+    return train_test_split(X, y, test_size=0.2, stratify=y, random_state=random_state)
 
 
 def define_models():
@@ -87,7 +90,33 @@ def define_models():
     # TODO: Build a Pipeline for each model. LR pipelines include
     #       StandardScaler; tree pipelines use 'passthrough' for the
     #       scaler step. All models with randomness use random_state=42.
-    pass
+    models = {
+        'Dummy': Pipeline([
+            ('scaler', 'passthrough'),
+            ('model', DummyClassifier(strategy='most_frequent'))
+        ]),
+        'LR_default': Pipeline([
+            ('scaler', StandardScaler()),
+            ('model', LogisticRegression(max_iter=1000, random_state=42))
+        ]),
+        'LR_balanced': Pipeline([
+            ('scaler', StandardScaler()),
+            ('model', LogisticRegression(class_weight='balanced', max_iter=1000, random_state=42))
+        ]),
+        'DT_depth5': Pipeline([
+            ('scaler', 'passthrough'),
+            ('model', DecisionTreeClassifier(max_depth=5, random_state=42))
+        ]),
+        'RF_default': Pipeline([
+            ('scaler', 'passthrough'),
+            ('model', RandomForestClassifier(n_estimators=100, max_depth=10, random_state=42))
+        ]),
+        'RF_balanced': Pipeline([
+            ('scaler', 'passthrough'),
+            ('model', RandomForestClassifier(n_estimators=100, max_depth=10, class_weight='balanced', random_state=42))
+        ])
+    }
+    return models
 
 
 def run_cv_comparison(models, X, y, n_splits=5, random_state=42):
@@ -113,7 +142,33 @@ def run_cv_comparison(models, X, y, n_splits=5, random_state=42):
     # TODO: Create a StratifiedKFold splitter. For each model, loop over
     #       folds: fit on train, predict on val, compute the 5 metrics.
     #       Collect fold scores, compute mean ± std. Return as DataFrame.
-    pass
+    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+    results_list = []
+
+    for name, pipeline in models.items():
+        metrics = {'accuracy': [], 'precision': [], 'recall': [], 'f1': [], 'pr_auc': []}
+        
+        for train_idx, val_idx in skf.split(X, y):
+            X_tr, X_val = X.iloc[train_idx], X.iloc[val_idx]
+            y_tr, y_val = y.iloc[train_idx], y.iloc[val_idx]
+            
+            pipeline.fit(X_tr, y_tr)
+            y_pred = pipeline.predict(X_val)
+            y_proba = pipeline.predict_proba(X_val)[:, 1]
+            
+            metrics['accuracy'].append(accuracy_score(y_val, y_pred))
+            metrics['precision'].append(precision_score(y_val, y_pred, zero_division=0))
+            metrics['recall'].append(recall_score(y_val, y_pred, zero_division=0))
+            metrics['f1'].append(f1_score(y_val, y_pred, zero_division=0))
+            metrics['pr_auc'].append(average_precision_score(y_val, y_proba))
+            
+        row = {'model': name}
+        for m in metrics:
+            row[f"{m}_mean"] = np.mean(metrics[m])
+            row[f"{m}_std"] = np.std(metrics[m])
+        results_list.append(row)
+        
+    return pd.DataFrame(results_list)
 
 
 def save_comparison_table(results_df, output_path="results/comparison_table.csv"):
