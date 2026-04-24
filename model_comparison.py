@@ -35,7 +35,7 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
-
+from sklearn.model_selection import StratifiedKFold, train_test_split
 
 NUMERIC_FEATURES = ["tenure", "monthly_charges", "total_charges",
                     "num_support_calls", "senior_citizen",
@@ -179,7 +179,7 @@ def save_comparison_table(results_df, output_path="results/comparison_table.csv"
         output_path: Destination path.
     """
     # TODO: Save results_df to CSV (with index=False).
-    pass
+    results_df.to_csv(output_path, index=False)
 
 
 def plot_pr_curves_top3(models, X_test, y_test, output_path="results/pr_curves.png"):
@@ -198,7 +198,16 @@ def plot_pr_curves_top3(models, X_test, y_test, output_path="results/pr_curves.p
     # TODO: Compute PR-AUC for each model on the test set. Select the top 3.
     #       Create a figure, plot each with PrecisionRecallDisplay.from_estimator
     #       on the same axes. Title, save, close.
-    pass
+    scores = {name: average_precision_score(y_test, mod.predict_proba(X_test)[:, 1]) 
+              for name, mod in models.items()}
+    top3 = sorted(scores, key=scores.get, reverse=True)[:3]
+    
+    fig, ax = plt.subplots(figsize=(8, 6))
+    for name in top3:
+        PrecisionRecallDisplay.from_estimator(models[name], X_test, y_test, ax=ax, name=name)
+    ax.set_title("PR Curves for Top 3 Models")
+    plt.savefig(output_path)
+    plt.close()
 
 
 def plot_calibration_top3(models, X_test, y_test, output_path="results/calibration.png"):
@@ -214,7 +223,16 @@ def plot_calibration_top3(models, X_test, y_test, output_path="results/calibrati
     """
     # TODO: Same top 3 as PR curves. Create a figure, plot each with
     #       CalibrationDisplay.from_estimator. Title, save, close.
-    pass
+    scores = {name: average_precision_score(y_test, mod.predict_proba(X_test)[:, 1]) 
+              for name, mod in models.items()}
+    top3 = sorted(scores, key=scores.get, reverse=True)[:3]
+    
+    fig, ax = plt.subplots(figsize=(8, 6))
+    for name in top3:
+        CalibrationDisplay.from_estimator(models[name], X_test, y_test, n_bins=10, ax=ax, name=name)
+    ax.set_title("Calibration Curves for Top 3 Models")
+    plt.savefig(output_path)
+    plt.close()
 
 
 def save_best_model(best_model, output_path="results/best_model.joblib"):
@@ -225,7 +243,7 @@ def save_best_model(best_model, output_path="results/best_model.joblib"):
         output_path: Destination path.
     """
     # TODO: Call dump(best_model, output_path).
-    pass
+    dump(best_model, output_path)
 
 
 def log_experiment(results_df, output_path="results/experiment_log.csv"):
@@ -243,7 +261,10 @@ def log_experiment(results_df, output_path="results/experiment_log.csv"):
     #       precision, recall, f1, pr_auc (use the mean values from
     #       results_df), and a timestamp column with the current time.
     #       Save to CSV.
-    pass
+    log_df = results_df[['model', 'accuracy_mean', 'precision_mean', 'recall_mean', 'f1_mean', 'pr_auc_mean']].copy()
+    log_df.columns = ['model_name', 'accuracy', 'precision', 'recall', 'f1', 'pr_auc']
+    log_df['timestamp'] = datetime.now().isoformat()
+    log_df.to_csv(output_path, index=False)
 
 
 def find_tree_vs_linear_disagreement(rf_model, lr_model, X_test, y_test,
@@ -281,7 +302,21 @@ def find_tree_vs_linear_disagreement(rf_model, lr_model, X_test, y_test,
     #       absolute difference of P(churn=1). Find the sample with the
     #       MAXIMUM difference (must be >= min_diff). Return the dict
     #       with all six fields.
-    pass
+    rf_probs = rf_model.predict_proba(X_test)[:, 1]
+    lr_probs = lr_model.predict_proba(X_test)[:, 1]
+    diffs = np.abs(rf_probs - lr_probs)
+    max_idx = np.argmax(diffs)
+    
+    if diffs[max_idx] >= min_diff:
+        return {
+            'sample_idx': int(max_idx),
+            'feature_values': X_test.iloc[max_idx].to_dict(),
+            'rf_proba': rf_probs[max_idx],
+            'lr_proba': lr_probs[max_idx],
+            'prob_diff': diffs[max_idx],
+            'true_label': int(y_test.iloc[max_idx])
+        }
+    return None
 
 
 def main():
